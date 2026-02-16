@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Minecraft Server Control Panel</title>
+    <link rel="stylesheet" href="style/style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <nav>
+        <div class="nav-header">
+            <h1>MC Panel</h1>
+            <div id="current-running-server">No server running</div>
+        </div>
+        <ul>
+            <li><a href="#servers" class="active">Server List</a></li>
+            <li><a href="#create">Create New Server</a></li>
+            <li><a href="#modpacks">Install Modpacks</a></li>
+            <li><a href="#files">File Manager</a></li>
+            <li><a href="#logs">Logs / Console</a></li>
+        </ul>
+    </nav>
+
+    <main>
+        <section id="servers">
+            <h2>Available Servers</h2>
+            <ul id="server-list"></ul>
+        </section>
+
+        <section id="create" style="display:none;">
+            <h2>Create New Server</h2>
+            <form id="create-form">
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="server-name">Server Name</label>
+                        <input type="text" id="server-name" placeholder="e.g., MySurvivalServer" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="server-type">Server Type</label>
+                        <select id="server-type" required>
+                            <option value="" disabled selected>Choose type...</option>
+                            <option value="vanilla">Vanilla</option>
+                            <option value="paper">Paper</option>
+                            <option value="purpur">Purpur</option>
+                            <option value="spigot">Spigot</option>
+                            <option value="fabric">Fabric</option>
+                            <option value="forge">Forge</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="version-name">Version</label>
+                        <select id="version-name" required>
+                            <option value="">Select server type first</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="ram-amount">RAM (GB)</label>
+                        <input type="number" id="ram-amount" value="2" min="1" required>
+                    </div>
+                </div>
+                <button type="submit">Create Server</button>
+            </form>
+        </section>
+
+        <section id="modpacks" style="display:none;">
+            <h2>Install Modpacks</h2>
+            <div class="search-tabs">
+                <button class="modpack-tab active" data-source="curseforge">CurseForge</button>
+                <button class="modpack-tab" data-source="modrinth">Modrinth</button>
+            </div>
+            <form id="modpack-search-form">
+                <input type="text" id="modpack-search-query" placeholder="Search for modpacks..." required>
+                <button type="submit">Search</button>
+            </form>
+            <div id="modpack-search-results"></div>
+        </section>
+
+        <section id="files" style="display:none;">
+            <h2>File Manager: <span id="file-manager-server-name">No Server Selected</span></h2>
+            <div id="file-browser"></div>
+        </section>
+
+        <section id="logs" style="display:none;">
+            <h2>Logs & Creation Status</h2>
+            <pre id="creation-status"></pre>
+            <div class="terminal-container">
+                <pre id="terminal-output"></pre>
+                <div class="terminal-input-wrapper">
+                    <span>&gt;</span>
+                    <input type="text" id="terminal-command" placeholder="Enter a command...">
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="js/scripts.js?v=2"></script> <!-- CACHE BUSTER ADDED -->
+</body>
+</html>

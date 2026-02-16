@@ -1,0 +1,16 @@
+{
+  "name": "simple-runner-panel",
+  "version": "1.0.0",
+  "description": "A simple panel to run a shell script.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.14",
+    "axios": "^1.7.2",
+    "express": "^4.18.2",
+    "rimraf": "^5.0.7",
+    "socket.io": "^4.5.3"
+  }
+}
