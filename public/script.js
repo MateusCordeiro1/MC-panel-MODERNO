@@ -1,350 +1,322 @@
+
 document.addEventListener('DOMContentLoaded', () => {
     const socket = io();
 
-    // --- DOM Elements ---
-    const sections = document.querySelectorAll('.content-section');
-    const navItems = document.querySelectorAll('.nav-item');
-    const serverList = document.getElementById('server-list'); 
-    const startBtn = document.getElementById('start-btn');
-    const stopBtn = document.getElementById('stop-btn');
-    const restartBtn = document.getElementById('restart-btn');
-    const serverStatusIndicator = document.getElementById('server-status-indicator');
-    const serverStatusText = document.getElementById('server-status-text');
-    const terminalOutput = document.getElementById('terminal-output');
-    const terminalInput = document.getElementById('terminal-input');
-    const sendCommandBtn = document.getElementById('send-command-btn');
-    const createServerForm = document.getElementById('create-server-form');
-    const serverNameInput = document.getElementById('server-name');
-    const serverTypeSelect = document.getElementById('server-type');
-    const versionNameSelect = document.getElementById('version-name');
-    const ramAmountInput = document.getElementById('ram-amount');
-    const creationOutput = document.getElementById('creation-output');
-    
-    // File Manager Elements
-    const fileBreadcrumbs = document.getElementById('file-breadcrumbs');
-    const fileList = document.getElementById('file-list');
-    const fileEditor = document.getElementById('file-editor');
-    const editorInfo = document.getElementById('editor-info');
-    const saveFileBtn = document.getElementById('save-file-btn');
-
-    // Plugin Manager Elements
-    const pluginSearchInput = document.getElementById('plugin-search-input');
-    const pluginSearchBtn = document.getElementById('plugin-search-btn');
-    const pluginResults = document.getElementById('plugin-results');
-
-    // Modpack Installer Elements
-    const modpackTabBtns = document.querySelectorAll('.modpack-tab-btn');
-    const modpackSearchInput = document.getElementById('modpack-search-input');
-    const modpackSearchBtn = document.getElementById('modpack-search-btn');
-    const modpackResults = document.getElementById('modpack-results');
-
-    // --- State ---
-    let activeServer = null;
-    let selectedFile = null;
-    let currentPath = []; // For file manager
-    let selectedServerForFiles = null;
-    let currentModpackSource = 'modrinth';
-
-    // --- Helper Functions ---
-    const showSection = (sectionId) => {
-        sections.forEach(section => section.classList.remove('active'));
-        navItems.forEach(item => item.classList.remove('active'));
-        const sectionElement = document.getElementById(sectionId);
-        if (sectionElement) {
-            sectionElement.classList.add('active');
-            document.querySelector(`.nav-item[data-section='${sectionId}']`)?.classList.add('active');
+    // Custom element classes
+    class SideBar extends HTMLElement {
+        constructor() {
+            super();
+            this.attachShadow({ mode: 'open' });
+            this.shadowRoot.innerHTML = `
+                <style>
+                    :host {
+                        display: flex;
+                        flex-direction: column;
+                        width: 240px;
+                        background-color: var(--bg-medium);
+                        padding: 1.5rem;
+                        border-right: 1px solid var(--border-color);
+                        transition: width 0.3s ease;
+                    }
+                    .nav-header {
+                        padding: 0 0.5rem;
+                        margin-bottom: 2rem;
+                    }
+                    h1 {
+                        font-size: 1.8rem;
+                        font-weight: 700;
+                        color: var(--accent-blue);
+                        text-align: center;
+                    }
+                    nav ul {
+                        list-style: none;
+                        padding: 0;
+                        margin: 0;
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.75rem;
+                    }
+                    a {
+                        color: var(--text-secondary);
+                        text-decoration: none;
+                        padding: 0.8rem 1rem;
+                        border-radius: 8px;
+                        transition: background-color 0.2s, color 0.2s;
+                        display: flex;
+                        align-items: center;
+                        gap: 1rem;
+                        font-weight: 500;
+                    }
+                    a:hover {
+                        background-color: var(--bg-light);
+                        color: var(--text-primary);
+                    }
+                    a.active {
+                        background-color: var(--accent-blue);
+                        color: #fff;
+                    }
+                </style>
+                <div class="nav-header">
+                    <h1>MC Panel</h1>
+                </div>
+                <nav>
+                    <ul>
+                        <li><a href="#servers" class="active">Servers</a></li>
+                        <li><a href="#create">Create Server</a></li>
+                        <li><a href="#modpacks">Install Modpacks</a></li>
+                        <li><a href="#logs">Console Logs</a></li>
+                    </ul>
+                </nav>
+            `;
         }
-    };
 
-    const logToTerminal = (message) => {
-        terminalOutput.textContent += message;
-        terminalOutput.scrollTop = terminalOutput.scrollHeight;
-    };
-    
-    const logToCreation = (message) => {
-        creationOutput.textContent += message;
-        creationOutput.scrollTop = creationOutput.scrollHeight;
-    };
-
-    const updateServerStatus = (runningServer) => {
-        activeServer = runningServer;
-        document.querySelectorAll('.server-status-light').forEach(light => {
-            light.classList.remove('running');
-            light.classList.add('stopped');
-        });
-
-        if (activeServer) {
-            const statusDisplay = document.getElementById(`status-${runningServer}`);
-            if(statusDisplay) {
-                statusDisplay.classList.remove('stopped');
-                statusDisplay.classList.add('running');
-            }
-            serverStatusIndicator.className = 'status-indicator running';
-            serverStatusText.textContent = `Running (${activeServer})`;
-            stopBtn.disabled = false;
-            restartBtn.disabled = false;
-        } else {
-            serverStatusIndicator.className = 'status-indicator stopped';
-            serverStatusText.textContent = 'Stopped';
-            stopBtn.disabled = true;
-            restartBtn.disabled = true;
-        }
-        
-        const anyServerSelected = !!selectedServerForFiles;
-        startBtn.disabled = !anyServerSelected || !!activeServer;
-    };
-    
-    const refreshFileList = () => {
-        if (selectedServerForFiles) {
-             socket.emit('list-files', { serverName: selectedServerForFiles, subDir: currentPath.join('/') });
-        }
-    };
-
-    // --- Navigation ---
-    navItems.forEach(item => {
-        item.addEventListener('click', (e) => {
-            e.preventDefault();
-            const sectionId = e.currentTarget.dataset.section;
-            showSection(sectionId);
-            if (sectionId === 'files' && selectedServerForFiles) {
-                currentPath = [];
-                refreshFileList();
-            }
-        });
-    });
-
-    // --- Server Management ---
-    startBtn.addEventListener('click', () => {
-        if (selectedServerForFiles) socket.emit('start-script', { serverDir: selectedServerForFiles });
-    });
-
-    stopBtn.addEventListener('click', () => socket.emit('stop-script'));
-    restartBtn.addEventListener('click', () => socket.emit('restart-script'));
-
-    // --- Terminal ---
-    sendCommandBtn.addEventListener('click', () => {
-        const command = terminalInput.value;
-        if (command) {
-            socket.emit('terminal-command', command);
-            terminalInput.value = '';
-        }
-    });
-    terminalInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') sendCommandBtn.click();
-    });
-
-    // --- Server Creation ---
-    serverTypeSelect.addEventListener('change', () => {
-        const serverType = serverTypeSelect.value;
-        versionNameSelect.innerHTML = '<option>Loading...</option>';
-        versionNameSelect.disabled = true;
-        if (serverType) {
-            socket.emit('get-versions-for-type', serverType);
-        }
-    });
-
-    createServerForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        creationOutput.textContent = ''; 
-        const serverName = serverNameInput.value;
-        const serverType = serverTypeSelect.value;
-        const versionName = versionNameSelect.value;
-        const ram = ramAmountInput.value;
-        if (serverName && serverType && versionName) {
-            socket.emit('create-server', { serverName, versionName, serverType, ram });
-        }
-    });
-
-    // --- Modpack Installer ---
-    modpackTabBtns.forEach(btn => {
-        btn.addEventListener('click', () => {
-            modpackTabBtns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            currentModpackSource = btn.dataset.source;
-            modpackResults.innerHTML = ''; // Clear results on tab change
-        });
-    });
-
-    const searchModpacks = () => {
-         const query = modpackSearchInput.value;
-        if (query) {
-            modpackResults.innerHTML = '<p>Searching...</p>';
-            socket.emit('search-modpacks', { source: currentModpackSource, query });
-        }
-    };
-
-    modpackSearchBtn.addEventListener('click', searchModpacks);
-    modpackSearchInput.addEventListener('keypress', (e) => {
-        if (e.key === 'Enter') searchModpacks();
-    });
-
-    modpackResults.addEventListener('click', (e) => {
-        const installBtn = e.target.closest('.install-modpack-btn');
-        if (installBtn) {
-            const { projectId, title } = installBtn.dataset;
-            const suggestedName = title.replace(/[^a-zA-Z0-9_.-]/g, '_').substring(0, 30);
-            const serverName = prompt(`Enter a name for the new modpack server:`, suggestedName);
-
-            if (serverName) {
-                creationOutput.textContent = ''; // Clear previous logs
-                showSection('create'); // Switch to creation screen to show progress
-                socket.emit('install-modpack', { 
-                    serverName,
-                    projectId,
-                    ram: '4' // Default to 4GB for modpacks
+        connectedCallback() {
+            this.shadowRoot.querySelectorAll('a').forEach(link => {
+                link.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    this.shadowRoot.querySelector('a.active').classList.remove('active');
+                    e.target.classList.add('active');
+                    this.dispatchEvent(new CustomEvent('navigate', {
+                        detail: { href: e.target.getAttribute('href') },
+                        bubbles: true,
+                        composed: true
+                    }));
                 });
-            }
+            });
         }
-    });
-    
-    // --- File Manager ---
-    const renderBreadcrumbs = () => {
-        fileBreadcrumbs.innerHTML = `<span class="breadcrumb-item" data-path="">${selectedServerForFiles} /</span>`;
-        let current = '';
-        currentPath.forEach(part => {
-            current += (current ? '/' : '') + part;
-            fileBreadcrumbs.innerHTML += ` <span class="breadcrumb-item" data-path="${current}">${part}</span> /`;
-        });
-    };
-    
-    fileBreadcrumbs.addEventListener('click', (e) => {
-        if (e.target.classList.contains('breadcrumb-item')) {
-            const path = e.target.dataset.path;
-            currentPath = path ? path.split('/').filter(p => p) : [];
-            refreshFileList();
-        }
-    });
+    }
 
-    fileList.addEventListener('click', (e) => {
-        const target = e.target;
-        const item = target.closest('.file-item');
-        if (!item) return;
-
-        const { name, type } = item.dataset;
-        const itemPath = [...currentPath, name].join('/');
-        
-        if (target.classList.contains('btn-delete')) {
-            if (confirm(`Are you sure you want to delete '${name}'? This cannot be undone.`)) {
-                socket.emit('delete-path', { serverName: selectedServerForFiles, pathToDelete: itemPath });
-            }
-            return;
-        }
-        
-        if (target.classList.contains('btn-rename')) {
-            const newName = prompt(`Enter new name for '${name}':`, name);
-            if (newName && newName !== name) {
-                socket.emit('rename-path', { serverName: selectedServerForFiles, oldPath: itemPath, newName: newName });
-            }
-            return;
-        }
-        
-        if (type === 'directory') {
-            currentPath.push(name);
-            refreshFileList();
-        } else {
-            selectedFile = itemPath;
-            socket.emit('get-file-content', { serverName: selectedServerForFiles, filePath: itemPath });
-        }
-    });
-
-    saveFileBtn.addEventListener('click', () => {
-        if (selectedFile) {
-            const content = fileEditor.value;
-            socket.emit('save-file-content', { serverName: selectedServerForFiles, filePath: selectedFile, content });
-        }
-    });
-
-    // --- Plugin Manager ---
-    pluginSearchBtn.addEventListener('click', () => {
-        const query = pluginSearchInput.value;
-        if (!selectedServerForFiles) {
-            alert('Please select a server first!');
-            return;
-        }
-        if (query) {
-            pluginResults.innerHTML = '<p>Searching...</p>';
-            socket.emit('search-plugins', { serverName: selectedServerForFiles, query });
-        }
-    });
-
-    pluginResults.addEventListener('click', (e) => {
-        if (e.target.classList.contains('install-plugin-btn')) {
-            const button = e.target;
-            const { resourceId, resourceName } = button.dataset;
-            if (confirm(`Install plugin "${resourceName}" on server "${selectedServerForFiles}"?`)) {
-                button.textContent = 'Installing...';
-                button.disabled = true;
-                socket.emit('install-plugin', { serverName: selectedServerForFiles, resourceId, resourceName });
-            }
-        }
-    });
-
-    // --- Socket.IO Event Handlers ---
-    socket.on('existing-servers', ({ servers, activeServer: runningServer }) => {
-        const previouslySelected = selectedServerForFiles;
-        serverList.innerHTML = ''; 
-        if (servers.length === 0) {
-            serverList.innerHTML = '<p>No servers found. Create one to get started!</p>';
-            selectedServerForFiles = null;
-        } else {
-            servers.forEach(server => {
-                const serverCard = document.createElement('div');
-                serverCard.className = 'server-card';
-                serverCard.dataset.serverName = server;
-                
-                serverCard.innerHTML = `
-                    <div class="server-name">${server}</div>
-                    <div class="server-status">
-                        <span id="status-${server}" class="server-status-light stopped"></span>
+    class ServerControls extends HTMLElement {
+         constructor() {
+            super();
+            this.attachShadow({ mode: 'open' });
+            this.shadowRoot.innerHTML = `
+                <style>
+                    /* Using global styles, but can add specifics here */
+                    :host { display: block; }
+                    .controls-card {
+                        background-color: var(--bg-medium);
+                        border-radius: 12px;
+                        padding: 1.5rem;
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: center;
+                    }
+                    .status-display {
+                        font-size: 1.1rem;
+                        display: flex;
+                        align-items: center;
+                        gap: 10px;
+                        color: var(--text-secondary);
+                    }
+                    .status-indicator {
+                        width: 15px;
+                        height: 15px;
+                        border-radius: 50%;
+                        background-color: var(--accent-red); /* Default to stopped */
+                        box-shadow: 0 0 8px rgba(0,0,0,0.5);
+                    }
+                    .status-indicator.running {
+                        background-color: var(--accent-green);
+                    }
+                    .actions { display: flex; gap: 1rem; }
+                    .btn {
+                        padding: 0.75rem 1.25rem; border: none; border-radius: 8px; cursor: pointer; font-size: 0.95rem; font-weight: 500;
+                        transition: all 0.2s ease-in-out; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+                        box-shadow: 0 2px 5px var(--shadow-color-dark); text-decoration: none; color: #fff;
+                    }
+                    .btn-danger { background-color: var(--accent-red); }
+                </style>
+                <div class="controls-card">
+                    <div class="status-display">
+                        <div id="status-indicator" class="status-indicator"></div>
+                        <span id="active-server-name">No server is running</span>
                     </div>
-                    <div class="server-actions">
-                         <button class="btn btn-secondary btn-manage-files">Files</button>
-                         <button class="btn btn-danger btn-delete-server">Delete</button>
+                    <div class="actions">
+                        <button id="stop-btn" class="btn btn-danger">Stop Server</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        connectedCallback() {
+            this.stopBtn = this.shadowRoot.getElementById('stop-btn');
+            this.statusIndicator = this.shadowRoot.getElementById('status-indicator');
+            this.activeServerName = this.shadowRoot.getElementById('active-server-name');
+
+            this.stopBtn.addEventListener('click', () => socket.emit('stop-script'));
+
+            socket.on('script-started', (serverDir) => this.updateStatus(true, serverDir));
+            socket.on('script-stopped', () => this.updateStatus(false));
+            socket.on('existing-servers', ({ activeServer }) => this.updateStatus(!!activeServer, activeServer));
+        }
+
+        updateStatus(isRunning, serverName = 'No server is running') {
+            this.statusIndicator.classList.toggle('running', isRunning);
+            this.activeServerName.textContent = isRunning ? `Running: ${serverName}` : 'No server is running';
+            this.stopBtn.disabled = !isRunning;
+        }
+    }
+
+    class ServerList extends HTMLElement {
+        constructor() {
+            super();
+            this.attachShadow({ mode: 'open' });
+            this.shadowRoot.innerHTML = `
+                <style>
+                    :host { display: block; }
+                    h2 { font-size: 1.75rem; font-weight: 500; color: var(--text-primary); padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); margin-bottom: 1.5rem; }
+                    .list-container {
+                        display: grid;
+                        grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+                        gap: 1.5rem;
+                    }
+                    .server-card {
+                        background-color: var(--bg-medium); border-radius: 12px; padding: 1.5rem; border: 1px solid var(--border-color);
+                        box-shadow: 0 4px 12px var(--shadow-color-dark); transition: all 0.2s ease-in-out;
+                        display: flex; flex-direction: column; gap: 1rem;
+                    }
+                    .server-card:hover { transform: translateY(-4px); box-shadow: 0 8px 20px var(--shadow-color-dark); }
+                    .server-name { font-size: 1.3rem; font-weight: 500; color: var(--text-primary); }
+                    .card-actions { display: flex; gap: 0.75rem; margin-top: auto; }
+                    .btn {
+                        padding: 0.5rem 1rem; border: none; border-radius: 6px; cursor: pointer; font-size: 0.9rem; font-weight: 500;
+                        transition: all 0.2s ease-in-out; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+                        box-shadow: 0 2px 4px var(--shadow-color-dark); text-decoration: none; color: #fff; flex-grow: 1;
+                    }
+                    .btn-success { background-color: var(--accent-green); }
+                    .btn-danger { background-color: var(--accent-red); }
+                </style>
+                <section>
+                    <h2>Available Servers</h2>
+                    <div id="server-list-container" class="list-container"></div>
+                </section>
+            `;
+        }
+
+        connectedCallback() {
+            this.container = this.shadowRoot.getElementById('server-list-container');
+            socket.on('existing-servers', ({ servers }) => this.render(servers));
+            socket.emit('get-existing-servers');
+        }
+
+        render(servers) {
+            this.container.innerHTML = '';
+            if (!servers || servers.length === 0) {
+                this.container.innerHTML = '<p>No servers found. Create one to get started!</p>';
+                return;
+            }
+            servers.forEach(serverName => {
+                const card = document.createElement('div');
+                card.className = 'server-card';
+                card.innerHTML = `
+                    <div class="server-name">${serverName}</div>
+                    <div class="card-actions">
+                        <button class="btn btn-success start-btn">Start</button>
+                        <button class="btn btn-danger delete-btn">Delete</button>
                     </div>
                 `;
-                serverList.appendChild(serverCard);
+                card.querySelector('.start-btn').addEventListener('click', () => {
+                    socket.emit('start-script', { serverDir: serverName });
+                });
+                card.querySelector('.delete-btn').addEventListener('click', () => {
+                    if (confirm(`Are you sure you want to delete the server '${serverName}'? This cannot be undone.`)) {
+                        socket.emit('delete-server', serverName);
+                    }
+                });
+                this.container.appendChild(card);
             });
-             if (servers.includes(previouslySelected)) {
-                selectedServerForFiles = previouslySelected;
-            } else {
-                selectedServerForFiles = servers[0] || null;
-            }
         }
-
-        if (selectedServerForFiles) {
-             document.querySelector(`.server-card[data-server-name="${selectedServerForFiles}"]`)?.classList.add('selected');
-        }
-       
-        updateServerStatus(runningServer);
-    });
+    }
     
-    serverList.addEventListener('click', (e) => {
-        const card = e.target.closest('.server-card');
-        if (!card) return;
+    class CreateServerForm extends HTMLElement {
+        constructor() {
+            super();
+            this.attachShadow({ mode: 'open' });
+            this.shadowRoot.innerHTML = `
+                <style>
+                    /* Form styles */
+                    :host { display: block; }
+                     h2 { font-size: 1.75rem; font-weight: 500; color: var(--text-primary); padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); margin-bottom: 1.5rem; }
+                    .form-grid {
+                        display: grid;
+                        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+                        gap: 1.5rem;
+                    }
+                    .form-group { display: flex; flex-direction: column; gap: 0.5rem; }
+                    label { font-weight: 500; color: var(--text-secondary); }
+                    input, select {
+                        width: 100%; padding: 0.75rem; background-color: var(--bg-light); border: 1px solid var(--border-color);
+                        color: var(--text-primary); border-radius: 6px; font-size: 1rem;
+                    }
+                    .btn-primary { background-color: var(--accent-blue); color: #fff; grid-column: 1 / -1; margin-top: 1rem; }
+                     button {
+                        padding: 0.75rem 1.25rem; border: none; border-radius: 8px; cursor: pointer; font-size: 0.95rem; font-weight: 500;
+                        transition: all 0.2s ease-in-out; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+                        box-shadow: 0 2px 5px var(--shadow-color-dark); text-decoration: none; color: #fff;
+                    }
+                </style>
+                <section>
+                    <h2>Create New Server</h2>
+                    <form id="create-form">
+                        <div class="form-grid">
+                            <div class="form-group">
+                                <label for="server-name">Server Name</label>
+                                <input type="text" id="server-name" placeholder="e.g., MySurvivalServer" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="server-type">Server Type</label>
+                                <select id="server-type" required>
+                                    <option value="" disabled selected>Choose type...</option>
+                                    <option value="vanilla">Vanilla</option>
+                                    <option value="paper">Paper</option>
+                                    <option value="purpur">Purpur</option>
+                                    <option value="spigot">Spigot</option>
+                                    <option value="fabric">Fabric</option>
+                                    <option value="forge">Forge</option>
+                                    <option value="neoforge">NeoForge</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="version-name">Version</label>
+                                <select id="version-name" required>
+                                    <option value="">Select server type first</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="ram-amount">RAM (GB)</label>
+                                <input type="number" id="ram-amount" value="2" min="1" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="btn-primary">Create Server</button>
+                    </form>
+                </section>
+            `;
+        }
 
-        const serverName = card.dataset.serverName;
-        
-        document.querySelectorAll('.server-card').forEach(c => c.classList.remove('selected'));
-        card.classList.add('selected');
-        selectedServerForFiles = serverName;
+        connectedCallback() {
+            const form = this.shadowRoot.getElementById('create-form');
+            const serverTypeSelect = this.shadowRoot.getElementById('server-type');
+            const versionNameSelect = this.shadowRoot.getElementById('version-name');
 
-        if (e.target.classList.contains('btn-delete-server')) {
-             if (confirm(`Are you sure you want to permanently delete the server '${serverName}'? All data will be lost.`)) {
-                socket.emit('delete-server', serverName);
-            }
-        } else if (e.target.classList.contains('btn-manage-files')){
-            currentPath = [];
-            showSection('files');
-            refreshFileList();
-        } 
-        updateServerStatus(activeServer);
-    });
+            serverTypeSelect.addEventListener('change', (e) => {
+                versionNameSelect.innerHTML = '<option>Loading...</option>';
+                socket.emit('get-versions-for-type', e.target.value);
+            });
 
-    socket.on('version-list', ({ type, versions }) => {
-        if (type === serverTypeSelect.value) {
-            versionNameSelect.innerHTML = '';
-            if (versions.length > 0) {
-                 versions.forEach(version => {
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const serverName = this.shadowRoot.getElementById('server-name').value;
+                const serverType = serverTypeSelect.value;
+                const versionName = versionNameSelect.value;
+                const ram = this.shadowRoot.getElementById('ram-amount').value;
+                socket.emit('create-generic-server', { serverName, serverType, versionName, ram });
+            });
+
+            socket.on('version-list', ({ type, versions }) => {
+                if (serverTypeSelect.value !== type) return;
+                versionNameSelect.innerHTML = '';
+                versions.forEach(version => {
                     const option = document.createElement('option');
                     if (typeof version === 'object') {
                         option.value = version.value;
@@ -355,139 +327,239 @@ document.addEventListener('DOMContentLoaded', () => {
                     }
                     versionNameSelect.appendChild(option);
                 });
-                versionNameSelect.disabled = false;
-            } else {
-                versionNameSelect.innerHTML = '<option>No versions found</option>';
-            }
+            });
         }
-    });
-
-    socket.on('script-started', (serverDir) => {
-        updateServerStatus(serverDir);
-        showSection('terminal');
-        logToTerminal(`--- Server "${serverDir}" started ---\n`);
-    });
-
-    socket.on('script-stopped', () => {
-        updateServerStatus(null);
-        logToTerminal(`\n--- Server stopped ---\n`);
-    });
-
-    socket.on('terminal-output', logToTerminal);
-    socket.on('creation-status', logToCreation);
-
-    socket.on('file-list', ({ serverName, subDir, files }) => {
-        if (serverName !== selectedServerForFiles) return;
-        currentPath = subDir ? subDir.split('/').filter(p => p) : [];
-        fileList.innerHTML = '';
-        files.sort((a, b) => {
-            if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
-            return a.name.localeCompare(b.name);
-        });
-
-        renderBreadcrumbs();
-
-        files.forEach(file => {
-            const li = document.createElement('li');
-            li.className = 'file-item';
-            li.dataset.name = file.name;
-            li.dataset.type = file.isDirectory ? 'directory' : 'file';
-            li.innerHTML = `
-                <span class="file-icon"><i class="fas ${file.isDirectory ? 'fa-folder' : 'fa-file-alt'}"></i></span>
-                <span class="file-name">${file.name}</span>
-                <span class="file-actions">
-                    <button class="btn btn-sm btn-secondary btn-rename" title="Rename">Rename</button>
-                    <button class="btn btn-sm btn-danger btn-delete" title="Delete">Delete</button>
-                </span>
-            `;
-            fileList.appendChild(li);
-        });
-    });
-
-    socket.on('file-content', ({ filePath, content }) => {
-        selectedFile = filePath;
-        editorInfo.textContent = `Editing: ${filePath}`;
-        fileEditor.value = content;
-        fileEditor.disabled = false;
-        saveFileBtn.disabled = false;
-    });
+    }
     
-    socket.on('plugin-search-results', ({ results, error }) => {
-        pluginResults.innerHTML = '';
-        if (error) {
-            pluginResults.innerHTML = `<p class="error-message">${error}</p>`;
-            return;
-        }
-        if (!results || results.length === 0) {
-            pluginResults.innerHTML = '<p>No plugins found.</p>';
-            return;
-        }
-
-        results.forEach(plugin => {
-            const pluginCard = document.createElement('div');
-            pluginCard.className = 'plugin-card';
-            pluginCard.innerHTML = `
-                <h4>${plugin.name}</h4>
-                <p>${plugin.tag}</p>
-                <div class="plugin-meta">
-                    <span><i class="fas fa-download"></i> ${plugin.downloads}</span>
-                    <span><i class="fas fa-star"></i> ${plugin.rating.average.toFixed(2)}/5</span>
-                </div>
-                <button class="btn install-plugin-btn" 
-                        data-resource-id="${plugin.id}" 
-                        data-resource-name="${plugin.name}">
-                    <i class="fas fa-download"></i> Install
-                </button>
-            `;
-            pluginResults.appendChild(pluginCard);
-        });
-    });
-
-    socket.on('modpack-search-results', ({ results, error }) => {
-        modpackResults.innerHTML = '';
-        if (error) {
-            modpackResults.innerHTML = `<p class="error-message">${error}</p>`;
-            return;
-        }
-        if (!results || results.length === 0) {
-            modpackResults.innerHTML = '<p>No modpacks found.</p>';
-            return;
-        }
-
-        results.forEach(pack => {
-            const packCard = document.createElement('div');
-            packCard.className = 'modpack-card';
-            packCard.dataset.source = pack.source;
-            packCard.innerHTML = `
-                <div class="modpack-card-header">
-                    <img src="${pack.icon_url}" alt="${pack.title}" class="modpack-icon">
-                    <div class="modpack-title-author">
-                        <div class="modpack-title">${pack.title}</div>
-                        <div class="modpack-author">by ${pack.author}</div>
+    class ServerLogs extends HTMLElement {
+        constructor() {
+            super();
+            this.attachShadow({ mode: 'open' });
+            this.shadowRoot.innerHTML = `
+                <style>
+                    :host { display: block; }
+                    h2 { font-size: 1.75rem; font-weight: 500; color: var(--text-primary); padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); margin-bottom: 1.5rem; }
+                    pre {
+                        font-family: var(--font-family-mono); white-space: pre-wrap; word-break: break-all;
+                        background-color: #1e1e1e; padding: 1rem; border-radius: 8px; border: 1px solid var(--border-color);
+                        min-height: 400px; max-height: 60vh; overflow-y: auto;
+                    }
+                    .terminal-input-wrapper { display: flex; margin-top: 1rem; gap: 1rem; }
+                    input {
+                        flex-grow: 1; width: 100%; padding: 0.75rem; background-color: var(--bg-light); border: 1px solid var(--border-color);
+                        color: var(--text-primary); border-radius: 6px; font-size: 1rem; font-family: var(--font-family-mono);
+                    }
+                </style>
+                <section>
+                    <h2>Console & Logs</h2>
+                    <h3>Creation / Deletion Log</h3>
+                    <pre id="creation-status"></pre>
+                    <h3>Live Server Console</h3>
+                    <pre id="terminal-output"></pre>
+                    <div class="terminal-input-wrapper">
+                        <span>&gt;</span>
+                        <input type="text" id="terminal-command" placeholder="Enter a command...">
                     </div>
-                </div>
-                <p class="modpack-description">${pack.description}</p>
-                <div class="modpack-meta">
-                    <span><i class="fas fa-download"></i> ${pack.downloads.toLocaleString()}</span>
-                </div>
-                <button class="btn install-modpack-btn" 
-                        data-project-id="${pack.project_id}"
-                        data-title="${pack.title}" 
-                        data-source="${pack.source}">
-                    <i class="fas fa-download"></i> Install
-                </button>
+                </section>
             `;
-            modpackResults.appendChild(packCard);
-        });
-    });
+        }
 
-    socket.on('refresh-file-list', ({ serverName, subDir }) => {
-        const currentSubDir = currentPath.join('/');
-        if (serverName === selectedServerForFiles && subDir === currentSubDir) {
-            refreshFileList();
+        connectedCallback() {
+            const creationLog = this.shadowRoot.getElementById('creation-status');
+            const terminalOutput = this.shadowRoot.getElementById('terminal-output');
+            const terminalInput = this.shadowRoot.getElementById('terminal-command');
+
+            const autoScroll = (el) => {
+                el.scrollTop = el.scrollHeight;
+            };
+
+            socket.on('creation-status', (msg) => {
+                creationLog.textContent += msg;
+                autoScroll(creationLog);
+            });
+            socket.on('terminal-output', (msg) => {
+                terminalOutput.textContent += msg;
+                autoScroll(terminalOutput);
+            });
+            socket.on('script-stopped', () => {
+                terminalOutput.textContent += '\n--- Server stopped --- \n';
+                autoScroll(terminalOutput);
+            });
+
+
+            terminalInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && e.target.value) {
+                    socket.emit('terminal-command', e.target.value);
+                    e.target.value = '';
+                }
+            });
+        }
+    }
+
+    class ModpackInstaller extends HTMLElement {
+        constructor() {
+            super();
+            this.attachShadow({ mode: 'open' });
+            this.shadowRoot.innerHTML = `
+                 <style>
+                    :host { display: block; }
+                    h2 { font-size: 1.75rem; font-weight: 500; color: var(--text-primary); padding-bottom: 0.5rem; border-bottom: 1px solid var(--border-color); margin-bottom: 1.5rem; }
+                   .modpack-tabs { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; border-bottom: 1px solid var(--border-color); }
+                   .modpack-tab {
+                       padding: 0.75rem 1.5rem; border: none; background: transparent; color: var(--text-secondary); cursor: pointer;
+                       border-bottom: 3px solid transparent; transition: all 0.2s; font-size: 1rem;
+                   }
+                   .modpack-tab.active[data-source="curseforge"] { color: var(--curseforge-orange); border-bottom-color: var(--curseforge-orange); }
+                   .modpack-tab.active[data-source="modrinth"] { color: var(--modrinth-green); border-bottom-color: var(--modrinth-green); }
+
+                   #modpack-search-form { display: flex; gap: 1rem; margin-bottom: 1.5rem; }
+                   #modpack-search-query { flex-grow: 1; }
+                   
+                   .results-grid {
+                       display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem;
+                   }
+                   .modpack-card {
+                        background-color: var(--bg-medium); border-radius: 12px; padding: 1.5rem;
+                        border-top: 4px solid var(--border-color);
+                        display: flex; flex-direction: column; gap: 1rem;
+                   }
+                    .modpack-card[data-source="curseforge"] { border-top-color: var(--curseforge-orange); }
+                    .modpack-card[data-source="modrinth"] { border-top-color: var(--modrinth-green); }
+                    
+                    .modpack-header { display: flex; gap: 1rem; align-items: center; }
+                    .modpack-icon { width: 64px; height: 64px; border-radius: 8px; flex-shrink: 0; background-color: var(--bg-dark); }
+                    .modpack-title { font-size: 1.2rem; font-weight: 500; }
+                    .modpack-author { font-size: 0.9rem; color: var(--text-secondary); }
+                    .modpack-description { font-size: 0.9rem; color: var(--text-secondary); flex-grow: 1; }
+                    .install-btn { width: 100%; margin-top: auto; }
+                    .btn {
+                        padding: 0.5rem 1rem; border: none; border-radius: 6px; cursor: pointer; font-size: 0.9rem; font-weight: 500;
+                        transition: all 0.2s ease-in-out; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+                        box-shadow: 0 2px 4px var(--shadow-color-dark); text-decoration: none; color: #fff; flex-grow: 1;
+                    }
+                 </style>
+                 <section>
+                    <h2>Install Modpacks</h2>
+                    <div class="modpack-tabs">
+                        <button class="modpack-tab active" data-source="curseforge">CurseForge</button>
+                        <button class="modpack-tab" data-source="modrinth">Modrinth</button>
+                    </div>
+                    <form id="modpack-search-form">
+                        <input type="text" id="modpack-search-query" placeholder="Search for modpacks..." required>
+                        <button type="submit" class="btn btn-primary">Search</button>
+                    </form>
+                    <div id="modpack-search-results" class="results-grid"></div>
+                 </section>
+            `;
+        }
+
+        connectedCallback() {
+            this.currentSource = 'curseforge';
+            this.form = this.shadowRoot.getElementById('modpack-search-form');
+            this.queryInput = this.shadowRoot.getElementById('modpack-search-query');
+            this.resultsContainer = this.shadowRoot.getElementById('modpack-search-results');
+            this.tabs = this.shadowRoot.querySelectorAll('.modpack-tab');
+
+            this.tabs.forEach(tab => {
+                tab.addEventListener('click', () => {
+                    this.shadowRoot.querySelector('.modpack-tab.active').classList.remove('active');
+                    tab.classList.add('active');
+                    this.currentSource = tab.dataset.source;
+                });
+            });
+
+            this.form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const query = this.queryInput.value;
+                if (!query) return;
+                this.resultsContainer.innerHTML = '<p>Searching...</p>';
+                socket.emit('search-modpacks', { source: this.currentSource, query });
+            });
+
+            socket.on('modpack-search-results', ({ results, error }) => {
+                this.renderResults(results, error);
+            });
+        }
+
+        renderResults(results, error) {
+            this.resultsContainer.innerHTML = '';
+            if (error) {
+                this.resultsContainer.innerHTML = `<p class="error">${error}</p>`;
+                return;
+            }
+            if (!results || results.length === 0) {
+                this.resultsContainer.innerHTML = '<p>No results found.</p>';
+                return;
+            }
+
+            results.forEach(pack => {
+                const card = document.createElement('div');
+                card.className = 'modpack-card';
+                card.dataset.source = pack.source;
+                card.innerHTML = `
+                    <div class="modpack-header">
+                        <img src="${pack.icon_url}" alt="${pack.title}" class="modpack-icon" onerror="this.style.display='none'">
+                        <div>
+                            <div class="modpack-title">${pack.title}</div>
+                            <div class="modpack-author">by ${pack.author}</div>
+                        </div>
+                    </div>
+                    <p class="modpack-description">${pack.description}</p>
+                    <button class="btn install-btn" data-source="${pack.source}">Install</button>
+                `;
+                card.querySelector('.install-btn').addEventListener('click', () => this.installModpack(pack));
+                this.resultsContainer.appendChild(card);
+            });
+        }
+        
+        installModpack(pack) {
+            const serverName = prompt(`Enter a name for the '${pack.title}' server:`, `${pack.title.replace(/[^a-zA-Z0-9]/g, '')}`);
+            if (!serverName) return;
+            const ram = prompt("Enter RAM amount in GB for this modpack:", "4");
+            if (!ram) return;
+
+            socket.emit('create-modpack-server', {
+                serverName,
+                projectId: pack.id,
+                source: pack.source,
+                ram
+            });
+        }
+    }
+
+
+    // Define all custom elements
+    customElements.define('side-bar', SideBar);
+    customElements.define('server-controls', ServerControls);
+    customElements.define('server-list', ServerList);
+    customElements.define('create-server-form', CreateServerForm);
+    customElements.define('server-logs', ServerLogs);
+    customElements.define('modpack-installer', ModpackInstaller);
+
+    // Main navigation logic
+    const mainContent = document.querySelector('.main-content');
+    const sections = {
+        '#servers': mainContent.querySelector('server-list'),
+        '#create': mainContent.querySelector('create-server-form'),
+        '#modpacks': mainContent.querySelector('modpack-installer'),
+        '#logs': mainContent.querySelector('server-logs'),
+    };
+    
+    // Show servers by default, hide others
+    Object.values(sections).forEach(s => s.style.display = 'none');
+    sections['#servers'].style.display = 'block';
+
+    document.body.addEventListener('navigate', (e) => {
+        const { href } = e.detail;
+        Object.values(sections).forEach(section => {
+            section.style.display = 'none';
+        });
+
+        const activeSection = sections[href];
+        if (activeSection) {
+            activeSection.style.display = 'block';
+        } else if (href === '#servers') {
+             sections['#servers'].style.display = 'block';
         }
     });
-    
-    // --- Initial Load ---
-    showSection('servers'); 
 });
